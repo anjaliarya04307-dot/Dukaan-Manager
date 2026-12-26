@@ -1,0 +1,6 @@
+{
+  "name": "Dukaan Manager",
+  "description": "Complete Indian shop management app with billing, inventory, customers, suppliers, payments, udhaar ledger, reports, PWA support, and a Hindi/Hinglish/English female-voice AI assistant.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

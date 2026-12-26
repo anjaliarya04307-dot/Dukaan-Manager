@@ -1,0 +1,429 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isReqStr(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isNum(val) {
+      return (val is int || val is float);
+    }
+
+    function isNonNegNum(val) {
+      return isNum(val) && val >= 0;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || data[key] == null || isStr(data[key], maxLen);
+    }
+
+    function isOwnerResource() {
+      return isSignedIn() && existing().ownerUid == request.auth.uid;
+    }
+
+    function isOwnerOrMissing() {
+      return isSignedIn() && (resource == null || existing().ownerUid == request.auth.uid);
+    }
+
+    function isOwnerIncoming() {
+      return isSignedIn() && incoming().ownerUid == request.auth.uid && isValidId(incoming().shopId) && isValidId(incoming().id);
+    }
+
+    function immutableBaseUnchanged() {
+      return incoming().id == existing().id
+        && incoming().shopId == existing().shopId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAtMs == existing().createdAtMs;
+    }
+
+    // Entity validation blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['id', 'email', 'ownerName', 'phone', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'email', 'ownerName', 'phone', 'shopId', 'createdAtMs', 'updatedAtMs'])
+        && isValidId(data.id)
+        && isStr(data.email, 200)
+        && isReqStr(data.ownerName, 120)
+        && isStr(data.phone, 20)
+        && isOptStr(data, 'shopId', 128)
+        && isNonNegNum(data.createdAtMs)
+        && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidShop(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'shopName', 'ownerName', 'phone', 'gstEnabled', 'defaultGstPercent', 'currencySymbol', 'billPrefix', 'lastBillSequence', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'shopName', 'ownerName', 'phone', 'address', 'logoUrl', 'gstEnabled', 'gstin', 'defaultGstPercent', 'currencySymbol', 'billPrefix', 'lastBillSequence', 'lastPurchaseSequence', 'createdAtMs', 'updatedAtMs'])
+        && isValidId(data.id) && isValidId(data.shopId) && data.id == data.shopId
+        && data.ownerUid == request.auth.uid
+        && isReqStr(data.shopName, 160)
+        && isReqStr(data.ownerName, 120)
+        && isStr(data.phone, 20)
+        && isOptStr(data, 'address', 400)
+        && isOptStr(data, 'logoUrl', 80000)
+        && data.gstEnabled is bool
+        && isOptStr(data, 'gstin', 24)
+        && isNonNegNum(data.defaultGstPercent) && data.defaultGstPercent <= 28
+        && isReqStr(data.currencySymbol, 8)
+        && isReqStr(data.billPrefix, 12)
+        && isNonNegNum(data.lastBillSequence)
+        && (!( 'lastPurchaseSequence' in data) || isNonNegNum(data.lastPurchaseSequence))
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'name', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'name', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isReqStr(data.name, 80)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'name', 'purchasePrice', 'sellingPrice', 'stockQty', 'minStockAlert', 'unit', 'isArchived', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'name', 'imageUrl', 'sku', 'barcode', 'categoryId', 'categoryName', 'purchasePrice', 'sellingPrice', 'stockQty', 'minStockAlert', 'unit', 'description', 'isArchived', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isReqStr(data.name, 160)
+        && isOptStr(data, 'imageUrl', 80000)
+        && isOptStr(data, 'sku', 64)
+        && isOptStr(data, 'barcode', 64)
+        && isOptStr(data, 'categoryId', 128)
+        && isOptStr(data, 'categoryName', 80)
+        && isNonNegNum(data.purchasePrice)
+        && isNonNegNum(data.sellingPrice)
+        && isNum(data.stockQty)
+        && isNonNegNum(data.minStockAlert)
+        && data.unit in ['piece', 'kg', 'gram', 'litre', 'ml', 'packet', 'box', 'dozen']
+        && isOptStr(data, 'description', 500)
+        && data.isArchived is bool
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'productId', 'productName', 'type', 'quantityDelta', 'previousStock', 'newStock', 'reason', 'referenceId', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'productId', 'productName', 'type', 'quantityDelta', 'previousStock', 'newStock', 'reason', 'referenceId', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isValidId(data.productId)
+        && isReqStr(data.productName, 160)
+        && data.type in ['opening', 'sale', 'purchase', 'manual_add', 'manual_deduct', 'damaged', 'return_in', 'return_out']
+        && isNum(data.quantityDelta)
+        && isNum(data.previousStock)
+        && isNum(data.newStock)
+        && isReqStr(data.reason, 300)
+        && isReqStr(data.referenceId, 128)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'name', 'phone', 'totalPurchases', 'totalPayments', 'outstandingUdhaar', 'isArchived', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'name', 'phone', 'address', 'notes', 'totalPurchases', 'totalPayments', 'outstandingUdhaar', 'isArchived', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isReqStr(data.name, 120)
+        && isStr(data.phone, 20)
+        && isOptStr(data, 'address', 300)
+        && isOptStr(data, 'notes', 400)
+        && isNonNegNum(data.totalPurchases)
+        && isNonNegNum(data.totalPayments)
+        && isNonNegNum(data.outstandingUdhaar)
+        && data.isArchived is bool
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'name', 'phone', 'totalPurchases', 'totalPaid', 'remainingBalance', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'name', 'phone', 'address', 'notes', 'totalPurchases', 'totalPaid', 'remainingBalance', 'isArchived', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isReqStr(data.name, 120)
+        && isStr(data.phone, 20)
+        && isOptStr(data, 'address', 300)
+        && isOptStr(data, 'notes', 400)
+        && isNonNegNum(data.totalPurchases)
+        && isNonNegNum(data.totalPaid)
+        && isNonNegNum(data.remainingBalance)
+        && (!( 'isArchived' in data) || data.isArchived is bool)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidBill(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'billNumber', 'clientRequestId', 'customerId', 'customerName', 'subtotal', 'grandTotal', 'amountPaid', 'remainingBalance', 'paymentStatus', 'paymentMethod', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'billNumber', 'clientRequestId', 'customerId', 'customerName', 'customerPhone', 'subtotal', 'discountAmount', 'taxPercent', 'taxAmount', 'grandTotal', 'amountPaid', 'remainingBalance', 'paymentStatus', 'paymentMethod', 'notes', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isReqStr(data.billNumber, 32)
+        && isValidId(data.clientRequestId)
+        && isValidId(data.customerId)
+        && isReqStr(data.customerName, 120)
+        && isOptStr(data, 'customerPhone', 20)
+        && isNonNegNum(data.subtotal)
+        && (!( 'discountAmount' in data) || isNonNegNum(data.discountAmount))
+        && (!( 'taxPercent' in data) || (isNonNegNum(data.taxPercent) && data.taxPercent <= 28))
+        && (!( 'taxAmount' in data) || isNonNegNum(data.taxAmount))
+        && isNonNegNum(data.grandTotal)
+        && isNonNegNum(data.amountPaid)
+        && data.amountPaid <= data.grandTotal
+        && isNonNegNum(data.remainingBalance)
+        && data.paymentStatus in ['paid', 'partial', 'unpaid']
+        && data.paymentMethod in ['cash', 'upi', 'card', 'bank_transfer', 'other']
+        && isOptStr(data, 'notes', 400)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidBillItem(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'billId', 'billNumber', 'productId', 'productName', 'unit', 'quantity', 'purchasePriceSnapshot', 'sellingPrice', 'discount', 'lineTotal', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'billId', 'billNumber', 'productId', 'productName', 'unit', 'quantity', 'purchasePriceSnapshot', 'sellingPrice', 'discount', 'lineTotal', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isValidId(data.billId)
+        && isReqStr(data.billNumber, 32)
+        && isValidId(data.productId)
+        && isReqStr(data.productName, 160)
+        && isReqStr(data.unit, 24)
+        && isNum(data.quantity) && data.quantity > 0
+        && isNonNegNum(data.purchasePriceSnapshot)
+        && isNonNegNum(data.sellingPrice)
+        && isNonNegNum(data.discount)
+        && isNonNegNum(data.lineTotal)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'direction', 'partyType', 'partyId', 'partyName', 'method', 'amount', 'clientRequestId', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'direction', 'partyType', 'partyId', 'partyName', 'relatedBillId', 'relatedBillNumber', 'relatedPurchaseId', 'method', 'amount', 'transactionRef', 'notes', 'clientRequestId', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && data.direction in ['received', 'outgoing']
+        && data.partyType in ['customer', 'supplier']
+        && isValidId(data.partyId)
+        && isReqStr(data.partyName, 120)
+        && isOptStr(data, 'relatedBillId', 128)
+        && isOptStr(data, 'relatedBillNumber', 32)
+        && isOptStr(data, 'relatedPurchaseId', 128)
+        && data.method in ['cash', 'upi', 'card', 'bank_transfer', 'other']
+        && isNum(data.amount) && data.amount > 0
+        && isOptStr(data, 'transactionRef', 100)
+        && isOptStr(data, 'notes', 300)
+        && isValidId(data.clientRequestId)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidPurchase(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'purchaseNumber', 'supplierId', 'supplierName', 'totalAmount', 'amountPaid', 'remainingBalance', 'paymentStatus', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'purchaseNumber', 'supplierId', 'supplierName', 'totalAmount', 'amountPaid', 'remainingBalance', 'paymentStatus', 'notes', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isReqStr(data.purchaseNumber, 32)
+        && isValidId(data.supplierId)
+        && isReqStr(data.supplierName, 120)
+        && isNonNegNum(data.totalAmount)
+        && isNonNegNum(data.amountPaid)
+        && data.amountPaid <= data.totalAmount
+        && isNonNegNum(data.remainingBalance)
+        && data.paymentStatus in ['paid', 'partial', 'unpaid']
+        && isOptStr(data, 'notes', 400)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidPurchaseItem(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'purchaseId', 'productId', 'productName', 'quantity', 'unitCost', 'lineTotal', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'purchaseId', 'productId', 'productName', 'quantity', 'unitCost', 'lineTotal', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isValidId(data.purchaseId)
+        && isValidId(data.productId)
+        && isReqStr(data.productName, 160)
+        && isNum(data.quantity) && data.quantity > 0
+        && isNonNegNum(data.unitCost)
+        && isNonNegNum(data.lineTotal)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidExpense(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'title', 'category', 'amount', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'title', 'category', 'amount', 'notes', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isReqStr(data.title, 120)
+        && isReqStr(data.category, 60)
+        && isNum(data.amount) && data.amount > 0
+        && isOptStr(data, 'notes', 300)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'title', 'message', 'type', 'isRead', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'title', 'message', 'type', 'isRead', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && isReqStr(data.title, 140)
+        && isReqStr(data.message, 400)
+        && data.type in ['low_stock', 'udhaar_due', 'system']
+        && data.isRead is bool
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll(['id', 'shopId', 'ownerUid', 'theme', 'language', 'voiceRate', 'lowStockNotifications', 'allowNegativeStock', 'createdAtMs', 'updatedAtMs'])
+        && data.keys().hasOnly(['id', 'shopId', 'ownerUid', 'theme', 'language', 'voiceName', 'voiceRate', 'lowStockNotifications', 'allowNegativeStock', 'invoiceFooterNote', 'createdAtMs', 'updatedAtMs'])
+        && isOwnerIncoming()
+        && data.theme in ['light', 'dark']
+        && data.language in ['en', 'hi', 'hinglish']
+        && isOptStr(data, 'voiceName', 160)
+        && isNum(data.voiceRate) && data.voiceRate >= 0.5 && data.voiceRate <= 2
+        && data.lowStockNotifications is bool
+        && data.allowNegativeStock is bool
+        && isOptStr(data, 'invoiceFooterNote', 240)
+        && isNonNegNum(data.createdAtMs) && isNonNegNum(data.updatedAtMs);
+    }
+
+    // Collection rules (strictly isolated by ownerUid)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && isValidUserProfile(incoming()) && incoming().id == userId;
+      allow update: if isSignedIn() && isValidId(userId) && userId == request.auth.uid && isValidUserProfile(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAtMs == existing().createdAtMs
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ownerName', 'phone', 'shopId', 'updatedAtMs']);
+      allow delete: if false;
+    }
+
+    match /shops/{shopId} {
+      allow get: if isValidId(shopId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isSignedIn() && isValidId(shopId) && isValidShop(incoming()) && incoming().id == shopId;
+      allow update: if isValidId(shopId) && isOwnerResource() && isValidShop(incoming()) && immutableBaseUnchanged()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['shopName', 'ownerName', 'phone', 'address', 'logoUrl', 'gstEnabled', 'gstin', 'defaultGstPercent', 'currencySymbol', 'billPrefix', 'lastBillSequence', 'lastPurchaseSequence', 'updatedAtMs']);
+      allow delete: if false;
+    }
+
+    match /categories/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidCategory(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidCategory(incoming()) && immutableBaseUnchanged()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAtMs']);
+      allow delete: if isValidId(docId) && isOwnerResource();
+    }
+
+    match /products/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidProduct(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidProduct(incoming()) && immutableBaseUnchanged()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'imageUrl', 'sku', 'barcode', 'categoryId', 'categoryName', 'purchasePrice', 'sellingPrice', 'stockQty', 'minStockAlert', 'unit', 'description', 'isArchived', 'updatedAtMs']);
+      allow delete: if false;
+    }
+
+    match /stock_movements/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidStockMovement(incoming()) && incoming().id == docId;
+      allow update, delete: if false;
+    }
+
+    match /customers/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidCustomer(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidCustomer(incoming()) && immutableBaseUnchanged()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'notes', 'totalPurchases', 'totalPayments', 'outstandingUdhaar', 'isArchived', 'updatedAtMs']);
+      allow delete: if false;
+    }
+
+    match /suppliers/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidSupplier(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidSupplier(incoming()) && immutableBaseUnchanged()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'notes', 'totalPurchases', 'totalPaid', 'remainingBalance', 'isArchived', 'updatedAtMs']);
+      allow delete: if false;
+    }
+
+    match /bills/{docId} {
+      allow get: if isValidId(docId) && isOwnerOrMissing();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidBill(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidBill(incoming()) && immutableBaseUnchanged()
+        && incoming().billNumber == existing().billNumber
+        && incoming().clientRequestId == existing().clientRequestId
+        && incoming().grandTotal == existing().grandTotal
+        && incoming().diff(existing()).affectedKeys().hasOnly(['amountPaid', 'remainingBalance', 'paymentStatus', 'updatedAtMs']);
+      allow delete: if false;
+    }
+
+    match /bill_items/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidBillItem(incoming()) && incoming().id == docId;
+      allow update, delete: if false;
+    }
+
+    match /payments/{docId} {
+      allow get: if isValidId(docId) && isOwnerOrMissing();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidPayment(incoming()) && incoming().id == docId;
+      allow update, delete: if false;
+    }
+
+    match /purchases/{docId} {
+      allow get: if isValidId(docId) && isOwnerOrMissing();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidPurchase(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidPurchase(incoming()) && immutableBaseUnchanged()
+        && incoming().purchaseNumber == existing().purchaseNumber
+        && incoming().totalAmount == existing().totalAmount
+        && incoming().diff(existing()).affectedKeys().hasOnly(['amountPaid', 'remainingBalance', 'paymentStatus', 'updatedAtMs']);
+      allow delete: if false;
+    }
+
+    match /purchase_items/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidPurchaseItem(incoming()) && incoming().id == docId;
+      allow update, delete: if false;
+    }
+
+    match /expenses/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidExpense(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidExpense(incoming()) && immutableBaseUnchanged()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'amount', 'notes', 'updatedAtMs']);
+      allow delete: if isValidId(docId) && isOwnerResource();
+    }
+
+    match /notifications/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidNotification(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidNotification(incoming()) && immutableBaseUnchanged()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead', 'updatedAtMs']);
+      allow delete: if isValidId(docId) && isOwnerResource();
+    }
+
+    match /app_settings/{docId} {
+      allow get: if isValidId(docId) && isOwnerResource();
+      allow list: if isOwnerResource();
+      allow create: if isValidId(docId) && isValidAppSettings(incoming()) && incoming().id == docId;
+      allow update: if isValidId(docId) && isOwnerResource() && isValidAppSettings(incoming()) && immutableBaseUnchanged()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'language', 'voiceName', 'voiceRate', 'lowStockNotifications', 'allowNegativeStock', 'invoiceFooterNote', 'updatedAtMs']);
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Dukaan Manager — Powered by BETU AI</title>
+    <meta
+      name="description"
+      content="Manage Smarter, Grow Faster. One Platform. Complete Business Control. Premium Indian shop management for billing, inventory, udhaar ledger, analytics, and BETU AI voice assistant."
+    />
+    <meta property="og:title" content="Dukaan Manager — Powered by BETU AI" />
+    <meta
+      property="og:description"
+      content="Manage Smarter, Grow Faster. One Platform. Complete Business Control."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#08090c" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Dukaan" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem('dukaan_theme');
+          if (t === 'light') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+          var p = localStorage.getItem('dukaan_plan_preview');
+          document.documentElement.dataset.plan = p === 'premium' ? 'premium' : 'standard';
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#f7f5f0] text-[#14151a] dark:bg-[#08090c] dark:text-[#f5f6f8] antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
