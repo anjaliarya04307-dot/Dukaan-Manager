@@ -18,6 +18,8 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useToast } from '../contexts/ToastContext';
 import { BrandLogo } from '../components/common/BrandLogo';
 import { resolveApiUrl } from '../lib/api';
+import { isNativeAndroid } from '../lib/native';
+import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { auth } from '../lib/firebase';
 import { fetchAllShopCollections, fetchAnalyticsRangeData, type AnalyticsRangeResult } from '../services/shopDataService';
 import { Bill, BillItem, Customer, Expense, Payment, Product, Purchase, Supplier } from '../types/models';
@@ -180,7 +182,7 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ onPrepareBill }) =
   const rangeCacheRef = useRef<Map<string, { data: AnalyticsRangeResult; cachedAt: number }>>(new Map());
 
   useEffect(() => {
-    setSpeechSupported(Boolean(getSpeechRecognitionCtor()));
+    setSpeechSupported(isNativeAndroid() || Boolean(getSpeechRecognitionCtor()));
   }, []);
 
   useEffect(() => {
@@ -258,6 +260,9 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ onPrepareBill }) =
         // Ignore already-stopped recognition
       }
       recognitionRef.current = null;
+    }
+    if (isNativeAndroid()) {
+      void SpeechRecognition.stop().catch(() => {});
     }
     setInterimTranscript('');
   }, []);
@@ -797,7 +802,46 @@ export const AssistantPage: React.FC<AssistantPageProps> = ({ onPrepareBill }) =
     ]
   );
 
-  const startListening = () => {
+  const startListening = async () => {
+    if (isNativeAndroid()) {
+      stopAllAudio();
+      stopListening();
+      try {
+        const availability = await SpeechRecognition.available();
+        if (!availability.available) {
+          throw new Error('Speech recognition service is unavailable.');
+        }
+        const permission = await SpeechRecognition.requestPermissions();
+        if (permission.speechRecognition !== 'granted') {
+          setVoiceState('error');
+          setStatusMessage('Microphone permission denied. Allow permission in Android settings.');
+          return;
+        }
+        setVoiceState('listening');
+        setStatusMessage('Listening... Speak now');
+        const result = await SpeechRecognition.start({
+          language: language === 'en' ? 'en-IN' : 'hi-IN',
+          maxResults: 1,
+          partialResults: false,
+          popup: false,
+        });
+        const transcript = result.matches?.[0]?.trim();
+        if (transcript) {
+          setInterimTranscript(transcript);
+          setVoiceState('processing');
+          sendQuestion(transcript);
+        } else {
+          setVoiceState('ready');
+          setStatusMessage('No speech detected. Tap the mic and try again.');
+        }
+      } catch (error) {
+        setVoiceState('error');
+        setStatusMessage(error instanceof Error
+          ? `Voice input failed: ${error.message}`
+          : 'Could not start microphone. Please try again.');
+      }
+      return;
+    }
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       setSpeechSupported(false);
