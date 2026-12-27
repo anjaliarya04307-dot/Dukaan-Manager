@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+dist
+android
+.aistudio
+.env
+.env.*
+!.env.example
+*.apk
+*.aab
+*.jks
+*.keystore
+firebase-blueprint.json
